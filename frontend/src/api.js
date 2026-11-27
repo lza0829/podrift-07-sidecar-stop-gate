@@ -11,6 +11,7 @@ export const api = {
   images: () => j("/api/镜像"),
   advancePull: (id) => j(`/api/镜像/${id}/推进拉取`, { method: "POST" }),
   pods: () => j("/api/舱体"),
+  setSidecar: (podId, body) => j(`/api/舱体/${podId}/sidecar`, { method: "POST", body: JSON.stringify(body) }),
   orders: () => j("/api/启停单"),
   createOrder: (body) => j("/api/启停单", { method: "POST", body: JSON.stringify(body) }),
   probes: () => j("/api/探针"),

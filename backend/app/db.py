@@ -3,11 +3,19 @@ import sqlite3
 from contextlib import contextmanager
 from app.config import DB_PATH
 
+# 并发写靠 sqlite 的保留锁串行化：停主舱与改 sidecar 绝不会交错成双结局。
+BUSY_TIMEOUT_MS = 10000
+
 
 def connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(
+        DB_PATH,
+        check_same_thread=False,
+        timeout=BUSY_TIMEOUT_MS / 1000,
+    )
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
     return conn
 
 
@@ -22,6 +30,41 @@ def db():
         raise
     finally:
         conn.close()
+
+
+@contextmanager
+def write_tx():
+    """立即写事务（BEGIN IMMEDIATE）。
+
+    停主舱、改 sidecar 等多语句写入全部走这里：
+      - BEGIN IMMEDIATE 在事务一开始就拿写锁，后来的写者排队等待，
+        读到的一定是前者提交后的状态，天然串行化，不会双结局；
+      - 任一步抛错则整票 ROLLBACK，半截失败不留脏状态、也不留启停单。
+    """
+    conn = connect()
+    conn.isolation_level = None  # 显式事务控制
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        conn.execute("COMMIT")
+    except Exception:
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        conn.close()
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, name: str, ddl: str) -> None:
+    """给既有库补列，新库执行时为空操作。"""
+    if name not in _columns(conn, table):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {ddl}")
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
@@ -42,8 +85,10 @@ def init_schema(conn: sqlite3.Connection) -> None:
           image_id INTEGER,
           run_state TEXT NOT NULL,
           sidecar TEXT,
+          sidecar_state TEXT NOT NULL DEFAULT '无',
           cpu_quota REAL NOT NULL DEFAULT 1.0,
           mem_quota_mb INTEGER NOT NULL DEFAULT 512,
+          rev INTEGER NOT NULL DEFAULT 0,
           FOREIGN KEY(image_id) REFERENCES images(id)
         );
         CREATE TABLE IF NOT EXISTS start_orders (
@@ -53,6 +98,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
           target_image_id INTEGER,
           status TEXT NOT NULL,
           note TEXT,
+          sidecar_fate TEXT,
           created_at TEXT NOT NULL,
           FOREIGN KEY(pod_id) REFERENCES pods(id)
         );
@@ -89,3 +135,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    # 兼容旧库：补齐 sidecar 生命周期与并发版本列。
+    _ensure_column(conn, "pods", "sidecar_state", "sidecar_state TEXT NOT NULL DEFAULT '无'")
+    _ensure_column(conn, "pods", "rev", "rev INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "start_orders", "sidecar_fate", "sidecar_fate TEXT")

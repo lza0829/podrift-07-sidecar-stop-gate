@@ -19,13 +19,14 @@ def seed_if_empty() -> None:
         "INSERT INTO images(name, tag, pull_state, layers_done, layers_total, ready_at) VALUES (?,?,?,?,?,?)",
         ("app/worker", "0.9.1", "拉取中", 2, 4, None),
     )
+    # 种子不再制造「已停止却挂着 sidecar」的非法态势：停态主舱一律无旁挂。
     conn.execute(
-        "INSERT INTO pods(name, image_id, run_state, sidecar, cpu_quota, mem_quota_mb) VALUES (?,?,?,?,?,?)",
-        ("web-a", 1, "已停止", "log-ship", 0.5, 256),
+        "INSERT INTO pods(name, image_id, run_state, sidecar, sidecar_state, cpu_quota, mem_quota_mb) VALUES (?,?,?,?,?,?,?)",
+        ("web-a", 1, "已停止", None, "无", 0.5, 256),
     )
     conn.execute(
-        "INSERT INTO pods(name, image_id, run_state, sidecar, cpu_quota, mem_quota_mb) VALUES (?,?,?,?,?,?)",
-        ("worker-b", 2, "已停止", None, 1.0, 512),
+        "INSERT INTO pods(name, image_id, run_state, sidecar, sidecar_state, cpu_quota, mem_quota_mb) VALUES (?,?,?,?,?,?,?)",
+        ("worker-b", 2, "已停止", None, "无", 1.0, 512),
     )
     conn.execute(
         "INSERT INTO probes(pod_id, color, fail_streak, updated_at) VALUES (?,?,?,?)",

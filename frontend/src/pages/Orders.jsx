@@ -27,7 +27,7 @@ export default function Orders() {
       <div className="panel">
         <table>
           <thead>
-            <tr><th>ID</th><th>舱</th><th>动作</th><th>状态</th><th>说明</th><th>时间</th></tr>
+            <tr><th>ID</th><th>舱</th><th>动作</th><th>状态</th><th>sidecar 命运</th><th>说明</th><th>时间</th></tr>
           </thead>
           <tbody>
             {orders.map((o) => (
@@ -36,6 +36,7 @@ export default function Orders() {
                 <td>{o.pod_id}</td>
                 <td>{o.action}</td>
                 <td><span className={`tag ${o.status === "已完成" ? "ok" : o.status === "失败" ? "bad" : "warn"}`}>{o.status}</span></td>
+                <td>{o.sidecar_fate || "—"}</td>
                 <td>{o.note}</td>
                 <td>{o.created_at}</td>
               </tr>
